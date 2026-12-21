@@ -6,44 +6,85 @@ import { HEAT_PUMP_CATALOGUE } from '../../data/heatPumps';
 import { ARRANGEMENTS, VALVE_ARRANGEMENT_LABELS } from '../../data/arrangements';
 import { computeHydraulics, deriveVolumeAreas } from './hydraulicsCalc';
 import { waterProperties, glycolProperties } from '../../calc/fluids';
-import { buildArrangementSchematic, checkContinuous } from './arrangementSchematic';
+import { buildArrangementSchematic, checkContinuous, checkDhwUpstream, trunkOrder, type ArrangementSchematic } from './arrangementSchematic';
 import { Banner, Card, SectionHeading, StatGrid, TextInput } from '../../components/ui';
 
 const NODE_SPACING_X = 150;
-const NODE_Y_FLOW = 30;
-const NODE_Y_RETURN = 70;
 const NODE_WIDTH = 130;
+const TRUNK_Y = 20;
+const TRUNK_H = 64;
+const BRANCH_Y = 130;
+const BRANCH_H = 48;
 
-function ArrangementSchematicSvg({ schematic }: { schematic: ReturnType<typeof buildArrangementSchematic> }) {
-  const trunkNodeIds = schematic.edges.filter((e) => e.kind === 'flow-return').flatMap((e) => [e.from, e.to]);
-  const orderedIds = [...new Set(trunkNodeIds)];
-  const xById = new Map(orderedIds.map((id, i) => [id, 40 + i * NODE_SPACING_X]));
-  const width = 40 + orderedIds.length * NODE_SPACING_X + 40;
+/** Splits a label into at most three lines of ~20 characters, on word boundaries. */
+function wrapLabel(label: string, maxChars = 20, maxLines = 3): string[] {
+  const lines: string[] = [];
+  let current = '';
+  for (const word of label.split(' ')) {
+    if ((current + ' ' + word).trim().length > maxChars && current) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = (current + ' ' + word).trim();
+    }
+  }
+  if (current) lines.push(current);
+  if (lines.length > maxLines) {
+    const kept = lines.slice(0, maxLines);
+    kept[maxLines - 1] = kept[maxLines - 1].slice(0, maxChars - 1) + '…';
+    return kept;
+  }
+  return lines;
+}
+
+function NodeBox({ x, y, h, label, dashed }: { x: number; y: number; h: number; label: string; dashed?: boolean }) {
+  const lines = wrapLabel(label);
+  const firstLineY = y + h / 2 - ((lines.length - 1) * 12) / 2 + 4;
+  return (
+    <g>
+      <rect x={x} y={y} width={NODE_WIDTH} height={h} rx={6} fill="white" stroke="#0369a1" strokeDasharray={dashed ? '4 2' : undefined} />
+      <text x={x + NODE_WIDTH / 2} fontSize={10} textAnchor="middle" fill="#0f172a">
+        {lines.map((line, i) => <tspan key={i} x={x + NODE_WIDTH / 2} y={firstLineY + i * 12}>{line}</tspan>)}
+      </text>
+      <title>{label}</title>
+    </g>
+  );
+}
+
+function ArrangementSchematicSvg({ schematic }: { schematic: ArrangementSchematic }) {
+  const orderedIds = trunkOrder(schematic);
+  const xById = new Map(orderedIds.map((id, i) => [id, 20 + i * NODE_SPACING_X]));
+  const branches = schematic.edges.filter((e) => e.kind === 'branch');
+  const width = 20 + orderedIds.length * NODE_SPACING_X + 20;
+  const height = branches.length > 0 ? BRANCH_Y + BRANCH_H + 10 : TRUNK_Y + TRUNK_H + 10;
+  const flowY = TRUNK_Y + 18;
+  const returnY = TRUNK_Y + TRUNK_H - 18;
 
   return (
     <div className="overflow-x-auto">
-      <svg width={width} height={140} className="min-w-[320px]">
+      <svg width={width} height={height} className="min-w-[320px]" role="img" aria-label="Hydraulic arrangement schematic">
         {orderedIds.slice(0, -1).map((id, i) => {
-          const x1 = (xById.get(id) ?? 0) + NODE_WIDTH / 2;
-          const x2 = (xById.get(orderedIds[i + 1]) ?? 0) + NODE_WIDTH / 2;
+          const x1 = (xById.get(id) ?? 0) + NODE_WIDTH;
+          const x2 = xById.get(orderedIds[i + 1]) ?? 0;
           return (
             <g key={id}>
-              <line x1={x1} y1={NODE_Y_FLOW} x2={x2} y2={NODE_Y_FLOW} stroke="#0369a1" strokeWidth={2} />
-              <line x1={x1} y1={NODE_Y_RETURN} x2={x2} y2={NODE_Y_RETURN} stroke="#94a3b8" strokeWidth={2} strokeDasharray="4 2" />
+              <line x1={x1} y1={flowY} x2={x2} y2={flowY} stroke="#0369a1" strokeWidth={2} />
+              <line x1={x1} y1={returnY} x2={x2} y2={returnY} stroke="#94a3b8" strokeWidth={2} strokeDasharray="4 2" />
             </g>
           );
         })}
+        {branches.map((edge) => {
+          const x = (xById.get(edge.from) ?? 0) + NODE_WIDTH / 2;
+          return <line key={`${edge.from}-${edge.to}`} x1={x} y1={TRUNK_Y + TRUNK_H} x2={x} y2={BRANCH_Y} stroke="#0369a1" strokeWidth={2} />;
+        })}
         {orderedIds.map((id) => {
           const node = schematic.nodes.find((n) => n.id === id)!;
-          const x = xById.get(id) ?? 0;
-          return (
-            <g key={id}>
-              <rect x={x} y={NODE_Y_FLOW - 12} width={NODE_WIDTH} height={64} rx={6} fill="white" stroke="#0369a1" />
-              <text x={x + NODE_WIDTH / 2} y={NODE_Y_FLOW + 24} fontSize={10} textAnchor="middle" fill="#0f172a">
-                {node.label.length > 20 ? node.label.slice(0, 18) + '…' : node.label}
-              </text>
-            </g>
-          );
+          return <NodeBox key={id} x={xById.get(id) ?? 0} y={TRUNK_Y} h={TRUNK_H} label={node.label} />;
+        })}
+        {branches.map((edge) => {
+          const node = schematic.nodes.find((n) => n.id === edge.to);
+          if (!node) return null;
+          return <NodeBox key={node.id} x={xById.get(edge.from) ?? 0} y={BRANCH_Y} h={BRANCH_H} label={node.label} dashed />;
         })}
       </svg>
     </div>
@@ -80,8 +121,15 @@ export function ArrangementTab({
     manufacturerMinimumOpenVolumeL,
   });
 
-  const schematic = buildArrangementSchematic(arrangement.topology, arrangement.valveArrangement, arrangement.bivalent);
+  const schematic = buildArrangementSchematic({
+    topology: arrangement.topology,
+    valveArrangement: arrangement.valveArrangement,
+    bivalent: arrangement.bivalent,
+    hasCylinder: design.dhw.cylinderVolumeL > 0,
+    volumiserFitted: arrangement.volumiser.fitted,
+  });
   const continuity = checkContinuous(schematic);
+  const dhwPosition = checkDhwUpstream(schematic);
 
   function updateVolumiser(sizeL: number | null, reason: string) {
     onSaveArrangement({ ...arrangement, volumiser: { fitted: sizeL != null, sizeL, reason }, updatedAt: new Date().toISOString() });
@@ -165,17 +213,23 @@ export function ArrangementTab({
         <h3 className="mb-1 text-sm font-semibold text-slate-700">Separation advice</h3>
         <p className="text-sm text-slate-600">
           DHW is taken off the primary, upstream of any separation — downstream of a buffer the cylinder gets diluted water and reheat suffers badly.
-          {arrangementInfo?.hasSeparation && ` This topology requires ${arrangementInfo.separationConnections} connection(s)${arrangementInfo.requiresSecondaryPump ? ' and a secondary pump' : ''}.`}
+          {arrangementInfo?.hasSeparation && ` This topology hydraulically separates the primary and requires ${arrangementInfo.separationConnections} connection(s)${arrangementInfo.requiresSecondaryPump ? ' and a secondary pump' : ''}.`}
+        </p>
+        <p className="mt-1 text-sm text-slate-600">
+          Hydraulic separation and additional water volume are separate decisions. A volumiser or a 2-pipe series buffer adds volume without separating;
+          do not specify a buffer merely because the system has several zones. Check the heat pump manufacturer's installation manual for its
+          minimum flow and volume requirements.
         </p>
       </Card>
 
       <Card>
         <h3 className="mb-2 text-sm font-semibold text-slate-700">Schematic</h3>
-        <p className="mb-2 text-xs text-slate-500">Flow (solid) and return (dashed) drawn as a pair. Wiring, controls and condensate belong on the electrical schematic and the manufacturer's drawing.</p>
+        <p className="mb-2 text-xs text-slate-500">Schematic rules v{schematic.version}. Flow (solid) and return (dashed) drawn as a pair; side connections are drawn below the node they join. Wiring, controls and condensate belong on the electrical schematic and the manufacturer's drawing.</p>
         <ArrangementSchematicSvg schematic={schematic} />
         {!continuity.continuous && (
           <Banner tone="critical">Schematic does not trace continuously — disconnected: {continuity.unreachable.join(', ')}</Banner>
         )}
+        {!dhwPosition.ok && <Banner tone="critical">{dhwPosition.reason}</Banner>}
         <ul className="mt-2 space-y-0.5 text-xs text-slate-500">
           {schematic.safetyComponents.map((c) => <li key={c.id}>• {c.label}</li>)}
         </ul>

@@ -4,7 +4,11 @@ export interface ArrangementInfo {
   topology: HydraulicTopology;
   label: string;
   description: string;
-  /** True if a separation device (buffer/LLH/plate HX) sits between HP and heating circuits. */
+  /**
+   * True only if a device hydraulically separates the HP primary from the
+   * heating circuits (4-pipe buffer, LLH, plate HX). A volumiser or 2-pipe
+   * series buffer adds volume but is NOT separation.
+   */
   hasSeparation: boolean;
   /** Number of physical connections the separation device makes into the primary (0 if none). */
   separationConnections: number;
@@ -35,8 +39,8 @@ export const ARRANGEMENTS: ArrangementInfo[] = [
   {
     topology: '2-pipe-buffer',
     label: '2-pipe buffer',
-    description: 'Buffer vessel in series with the primary, two connections.',
-    hasSeparation: true, separationConnections: 2, requiresSecondaryPump: false, bivalent: false,
+    description: 'Buffer vessel in series with the primary, two connections. Adds water volume but does not hydraulically separate the primary from the heating circuits — treat volume and separation as separate decisions.',
+    hasSeparation: false, separationConnections: 2, requiresSecondaryPump: false, bivalent: false,
   },
   {
     topology: '4-pipe-buffer',

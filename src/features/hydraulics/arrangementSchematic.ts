@@ -1,27 +1,51 @@
 /**
- * Arrangement schematic: the topology/plant diagram (unit, separation
- * device, DHW take-off, valve arrangement, safety/commissioning
+ * Arrangement schematic: the topology/plant diagram (unit, DHW take-off,
+ * volume and separation devices, valve arrangement, safety/commissioning
  * components, bivalent boiler) — distinct from the pipework sketch
  * (features/hydraulics/pipeworkSketch.ts), which is the live single-line
  * drawing of the user's own circuits.
  *
- * Unlike the pipework sketch, this one draws flow AND return as a pair,
- * per spec. Every arrangement must trace continuously from the heat pump
- * outlet to the heating circuits and back — checkContinuous asserts that
- * in code rather than leaving it to be eyeballed.
+ * The trunk is drawn as a flow-and-return pair from the heat pump to the
+ * heating circuits. Side connections (cylinder, bivalent boiler) are
+ * branches off a named trunk node.
+ *
+ * Hydraulic separation and additional water volume are separate decisions
+ * (project brief, "Hydraulics"): a volumiser or 2-pipe series buffer adds
+ * volume without separating; a 4-pipe buffer, low loss header or plate HX
+ * separates (and needs a secondary pump). The schematic keeps those apart
+ * and the checks below assert it in code rather than leaving it to be
+ * eyeballed.
+ *
+ * Schematic version is recorded so a saved report can say which drawing
+ * rules produced it.
  */
 import type { HydraulicTopology, ValveArrangement, BivalentSettings } from '../../types/hydraulics';
 import { getArrangementInfo } from '../../data/arrangements';
 
+export const ARRANGEMENT_SCHEMATIC_VERSION = '2.0.0';
+
+export type SchematicNodeRole =
+  | 'heat-pump'
+  | 'dhw-valve'
+  | 'cylinder'
+  | 'volume'
+  | 'separation'
+  | 'secondary-pump'
+  | 'blending'
+  | 'valves'
+  | 'circuits'
+  | 'boiler';
+
 export interface SchematicNode {
   id: string;
   label: string;
+  role: SchematicNodeRole;
 }
 
 export interface SchematicEdge {
   from: string;
   to: string;
-  /** 'flow' and 'return' are drawn as a pair; 'branch' is a side connection (DHW, safety component). */
+  /** 'flow-return' edges form the trunk and are drawn as a pair; 'branch' is a side connection (cylinder, boiler). */
   kind: 'flow-return' | 'branch';
 }
 
@@ -33,86 +57,147 @@ export interface SafetyComponent {
 }
 
 export interface ArrangementSchematic {
+  version: string;
   nodes: SchematicNode[];
   edges: SchematicEdge[];
   safetyComponents: SafetyComponent[];
 }
 
-const ALWAYS_ON_RETURN: SafetyComponent[] = [
-  { id: 'filter', label: 'Filter', attachesTo: 'return-main' },
-  { id: 'expansion', label: 'Expansion vessel', attachesTo: 'return-main' },
-  { id: 'prv', label: 'PRV', attachesTo: 'return-main' },
-  { id: 'gauge', label: 'Pressure gauge', attachesTo: 'return-main' },
-  { id: 'aav', label: 'Automatic air vent', attachesTo: 'return-main' },
-  { id: 'drain', label: 'Drain cock', attachesTo: 'return-main' },
-  { id: 'flow-setter', label: 'Flow setter', attachesTo: 'return-main' },
-  { id: 'sensors', label: 'Flow/return sensors', attachesTo: 'return-main' },
+export interface ArrangementSchematicOptions {
+  topology: HydraulicTopology;
+  valveArrangement: ValveArrangement;
+  bivalent?: BivalentSettings;
+  /** True when the design includes a heat-pump cylinder (cylinder volume > 0). */
+  hasCylinder: boolean;
+  /** True when the engineer has chosen to fit a volumiser (independent of topology). */
+  volumiserFitted: boolean;
+}
+
+const PRIMARY_COMPONENTS: SafetyComponent[] = [
+  { id: 'filter', label: 'Filter / magnetic filter', attachesTo: 'hp' },
+  { id: 'expansion', label: 'Expansion vessel', attachesTo: 'hp' },
+  { id: 'prv', label: 'Pressure relief valve', attachesTo: 'hp' },
+  { id: 'gauge', label: 'Pressure gauge', attachesTo: 'hp' },
+  { id: 'aav', label: 'Automatic air vent', attachesTo: 'hp' },
+  { id: 'drain', label: 'Drain cock', attachesTo: 'hp' },
+  { id: 'flow-setter', label: 'Flow setter / flow meter', attachesTo: 'hp' },
+  { id: 'sensors', label: 'Flow/return sensors', attachesTo: 'hp' },
 ];
 
-export function buildArrangementSchematic(
-  topology: HydraulicTopology,
-  valveArrangement: ValveArrangement,
-  bivalent?: BivalentSettings,
-): ArrangementSchematic {
+const DHW_VALVE_LABEL: Record<ValveArrangement, string> = {
+  none: 'DHW take-off (valve not specified)',
+  '3-port-diverter': 'DHW 3-port diverter',
+  's-plan': 'DHW zone valve (S-plan)',
+  's-plan-plus': 'DHW zone valve (S-plan Plus)',
+  'y-plan': 'Y-plan mid-position valve',
+  custom: 'DHW valve (custom)',
+};
+
+const HEATING_VALVE_LABEL: Record<ValveArrangement, string> = {
+  none: 'No heating zone valves',
+  '3-port-diverter': 'Heating port of diverter',
+  's-plan': 'Heating zone valves (S-plan)',
+  's-plan-plus': 'Heating zone valves (S-plan Plus)',
+  'y-plan': 'Heating port of Y-plan',
+  custom: 'Heating valves (custom)',
+};
+
+const SEPARATION_LABEL: Partial<Record<HydraulicTopology, string>> = {
+  '4-pipe-buffer': 'Buffer (4-pipe) — hydraulic separation',
+  'low-loss-header': 'Low loss header — hydraulic separation',
+  'plate-hx': 'Plate heat exchanger — fluid separation',
+  'bivalent-separated': 'Buffer / LLH — separates heat pump and boiler',
+};
+
+export function buildArrangementSchematic(options: ArrangementSchematicOptions): ArrangementSchematic {
+  const { topology, valveArrangement, bivalent, hasCylinder, volumiserFitted } = options;
   const info = getArrangementInfo(topology);
-  const nodes: SchematicNode[] = [{ id: 'hp', label: 'Heat pump' }];
+  const nodes: SchematicNode[] = [{ id: 'hp', label: 'Heat pump', role: 'heat-pump' }];
   const edges: SchematicEdge[] = [];
-  const safetyComponents: SafetyComponent[] = [...ALWAYS_ON_RETURN, { id: 'cylinder-tp', label: "Cylinder T&P / immersion", attachesTo: 'dhw' }];
+  const safetyComponents: SafetyComponent[] = [...PRIMARY_COMPONENTS];
 
   let last = 'hp';
+  const addTrunk = (node: SchematicNode) => {
+    nodes.push(node);
+    edges.push({ from: last, to: node.id, kind: 'flow-return' });
+    last = node.id;
+  };
 
-  // DHW is taken off the primary, UPSTREAM of any separation.
-  nodes.push({ id: 'dhw', label: 'DHW take-off (upstream of separation)' });
-  edges.push({ from: last, to: 'dhw', kind: 'flow-return' });
-  last = 'dhw';
+  // DHW is taken off the primary, UPSTREAM of any separation or volume
+  // device, so the cylinder sees full primary temperature.
+  if (hasCylinder) {
+    addTrunk({ id: 'dhw-valve', label: DHW_VALVE_LABEL[valveArrangement], role: 'dhw-valve' });
+    nodes.push({ id: 'cylinder', label: 'Cylinder', role: 'cylinder' });
+    edges.push({ from: 'dhw-valve', to: 'cylinder', kind: 'branch' });
+    safetyComponents.push({
+      id: 'cylinder-safety',
+      label: 'Cylinder safety devices (per cylinder manufacturer)',
+      attachesTo: 'cylinder',
+    });
+  }
+
+  // Additional volume — never separation. A volumiser is added when the
+  // topology is 'volumiser' OR the engineer has fitted one; a 2-pipe buffer
+  // is in series and likewise adds volume only.
+  if (topology === 'volumiser' || volumiserFitted) {
+    addTrunk({ id: 'volumiser', label: 'Volumiser (series, adds volume)', role: 'volume' });
+  }
+  if (topology === '2-pipe-buffer') {
+    addTrunk({ id: 'buffer-2pipe', label: 'Buffer (2-pipe, series) — adds volume', role: 'volume' });
+  }
 
   if (info.hasSeparation) {
-    const label =
-      topology === '2-pipe-buffer' ? 'Buffer (2-pipe)' :
-      topology === '4-pipe-buffer' ? 'Buffer (4-pipe)' :
-      topology === 'low-loss-header' ? 'Low loss header' :
-      topology === 'plate-hx' ? 'Plate heat exchanger' :
-      'Separation device';
-    nodes.push({ id: 'separation', label });
-    edges.push({ from: last, to: 'separation', kind: 'flow-return' });
-    last = 'separation';
+    addTrunk({ id: 'separation', label: SEPARATION_LABEL[topology] ?? 'Separation device', role: 'separation' });
     if (info.requiresSecondaryPump) {
-      nodes.push({ id: 'secondary-pump', label: 'Secondary pump' });
-      edges.push({ from: last, to: 'secondary-pump', kind: 'flow-return' });
-      last = 'secondary-pump';
+      addTrunk({ id: 'secondary-pump', label: 'Secondary pump', role: 'secondary-pump' });
     }
   }
 
-  const valveLabel = { none: 'No valves — zone valves on the flow', '3-port-diverter': '3-port diverter', 's-plan': 'S-plan valves', 's-plan-plus': 'S-plan Plus valves', 'y-plan': 'Y-plan valve (mid-position)', custom: 'Custom valve arrangement' }[valveArrangement];
-  nodes.push({ id: 'valves', label: valveLabel });
-  edges.push({ from: last, to: 'valves', kind: 'flow-return' });
-  last = 'valves';
+  addTrunk({ id: 'valves', label: HEATING_VALVE_LABEL[valveArrangement], role: 'valves' });
 
-  // No header on a single-zone system — bypass only where zones can close.
-  nodes.push({ id: 'circuits', label: 'Heating circuits' });
-  edges.push({ from: last, to: 'circuits', kind: 'flow-return' });
+  if (topology === 'mixed-rads-ufh') {
+    addTrunk({ id: 'ufh-blending', label: 'UFH manifold blending valve + pump', role: 'blending' });
+  }
+
+  addTrunk({ id: 'circuits', label: 'Heating circuits', role: 'circuits' });
+
+  // Bypass only where zones can close against the heat pump.
   if (valveArrangement !== 'none') {
-    safetyComponents.push({ id: 'bypass', label: 'Automatic bypass', attachesTo: 'valves' });
+    safetyComponents.push({ id: 'bypass', label: 'Automatic bypass (or always-open circuit)', attachesTo: 'valves' });
   }
 
   if (bivalent) {
-    nodes.push({ id: 'boiler', label: `Boiler (${bivalent.boilerType}, max ${bivalent.boilerMaxFlowTempC}°C)` });
-    const boilerJoinsAt = info.hasSeparation ? 'separation' : 'hp';
-    edges.push({ from: 'boiler', to: boilerJoinsAt, kind: 'branch' });
+    nodes.push({ id: 'boiler', label: `Boiler (${bivalent.boilerType}, max ${bivalent.boilerMaxFlowTempC}°C)`, role: 'boiler' });
+    // A separated bivalent system joins at the separation device; a direct
+    // one joins the heating trunk downstream of the heat pump.
+    const boilerJoinsAt = info.hasSeparation ? 'separation' : 'valves';
+    edges.push({ from: boilerJoinsAt, to: 'boiler', kind: 'branch' });
     safetyComponents.push({ id: 'nrv', label: 'NRV on boiler flow', attachesTo: 'boiler' });
     safetyComponents.push({ id: 'boiler-pump', label: 'Heat-only boiler pump (return)', attachesTo: 'boiler' });
   }
 
-  return { nodes, edges, safetyComponents };
+  return { version: ARRANGEMENT_SCHEMATIC_VERSION, nodes, edges, safetyComponents };
+}
+
+/** Trunk node ids in order from the heat pump to the heating circuits. */
+export function trunkOrder(schematic: ArrangementSchematic): string[] {
+  const next = new Map<string, string>();
+  for (const e of schematic.edges) if (e.kind === 'flow-return') next.set(e.from, e.to);
+  const order = ['hp'];
+  const seen = new Set(order);
+  let cursor = next.get('hp');
+  while (cursor && !seen.has(cursor)) {
+    order.push(cursor);
+    seen.add(cursor);
+    cursor = next.get(cursor);
+  }
+  return order;
 }
 
 /**
  * Confirms the schematic traces continuously from the heat pump outlet to
- * the heating circuits and back: every node — trunk (flow-return) or
- * branch (DHW, bivalent boiler, safety component) — is reachable from
- * 'hp'. A branch off the main flow-return pair is still a real physical
- * connection; only a node with no edge at all (a dangling symbol) fails
- * this check.
+ * the heating circuits and back: the trunk runs unbroken from 'hp' to
+ * 'circuits', and every node — trunk or branch — is reachable from 'hp'.
  */
 export function checkContinuous(schematic: ArrangementSchematic): { continuous: boolean; unreachable: string[] } {
   const adjacency = new Map<string, string[]>();
@@ -132,5 +217,21 @@ export function checkContinuous(schematic: ArrangementSchematic): { continuous: 
   }
 
   const unreachable = schematic.nodes.map((n) => n.id).filter((id) => !visited.has(id));
+  const trunk = trunkOrder(schematic);
+  const trunkReachesCircuits = trunk[trunk.length - 1] === 'circuits';
+  if (!trunkReachesCircuits && !unreachable.includes('circuits')) unreachable.push('circuits');
   return { continuous: unreachable.length === 0, unreachable };
+}
+
+/** Rule check: the DHW take-off sits on the trunk before any separation or volume device. */
+export function checkDhwUpstream(schematic: ArrangementSchematic): { ok: boolean; reason?: string } {
+  const trunk = trunkOrder(schematic);
+  const dhwIndex = trunk.indexOf('dhw-valve');
+  if (dhwIndex === -1) return { ok: true };
+  const roleOf = new Map(schematic.nodes.map((n) => [n.id, n.role]));
+  const firstDevice = trunk.findIndex((id) => roleOf.get(id) === 'separation' || roleOf.get(id) === 'volume');
+  if (firstDevice !== -1 && firstDevice < dhwIndex) {
+    return { ok: false, reason: 'DHW take-off is downstream of a buffer, header or volumiser.' };
+  }
+  return { ok: true };
 }

@@ -22,7 +22,8 @@ src/
   data/        catalogues — materials, heat pumps, radiators, arrangements
   db/          Dexie schema, settings, backup/restore, job repository
   export/      report templates and the resilient export chain
-  features/    survey · design · hydraulics · materials · commissioning ·
+  features/    survey · design · hydraulics (incl. the versioned
+               arrangement schematic) · materials · commissioning ·
                reports · settings · help
   components/  shared UI
   types/       domain model

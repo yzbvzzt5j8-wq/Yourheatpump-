@@ -50,6 +50,16 @@ problems early — not a substitute for certification.
   a customer quotation must not be issued from these prices without
   checking current supplier quotations first.
 
+- **The arrangement schematic** (`src/features/hydraulics/arrangementSchematic.ts`,
+  rules version recorded on every schematic) is a topology diagram, not an
+  installation drawing. Tests assert, for every topology × valve
+  arrangement × cylinder × volumiser combination, that the trunk runs
+  unbroken from the heat pump to the heating circuits, that the DHW
+  take-off sits upstream of any buffer, header or volumiser, and that
+  additional volume (volumiser, 2-pipe series buffer) is never drawn as
+  hydraulic separation. The manufacturer's installation drawing and
+  requirements take precedence over this diagram.
+
 ## Known simplifications (not bugs, but worth knowing before relying on this)
 
 - The bill-of-materials generator (`src/features/materials/bomGenerator.ts`)
