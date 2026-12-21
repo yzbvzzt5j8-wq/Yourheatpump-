@@ -38,13 +38,13 @@ export const ARRANGEMENTS: ArrangementInfo[] = [
   },
   {
     topology: '2-pipe-buffer',
-    label: '2-pipe buffer',
+    label: '2-port buffer (in series, volume only)',
     description: 'Buffer vessel in series with the primary, two connections. Adds water volume but does not hydraulically separate the primary from the heating circuits — treat volume and separation as separate decisions.',
     hasSeparation: false, separationConnections: 2, requiresSecondaryPump: false, bivalent: false,
   },
   {
     topology: '4-pipe-buffer',
-    label: '4-pipe buffer',
+    label: '4-port buffer (hydraulic separation)',
     description: 'Buffer vessel with four connections, hydraulically separating primary and secondary sides. Requires a secondary pump.',
     hasSeparation: true, separationConnections: 4, requiresSecondaryPump: true, bivalent: false,
   },

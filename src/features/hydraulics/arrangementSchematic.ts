@@ -103,7 +103,7 @@ const HEATING_VALVE_LABEL: Record<ValveArrangement, string> = {
 };
 
 const SEPARATION_LABEL: Partial<Record<HydraulicTopology, string>> = {
-  '4-pipe-buffer': 'Buffer (4-pipe) — hydraulic separation',
+  '4-pipe-buffer': '4-port buffer — hydraulic separation',
   'low-loss-header': 'Low loss header — hydraulic separation',
   'plate-hx': 'Plate heat exchanger — fluid separation',
   'bivalent-separated': 'Buffer / LLH — separates heat pump and boiler',
@@ -143,7 +143,7 @@ export function buildArrangementSchematic(options: ArrangementSchematicOptions):
     addTrunk({ id: 'volumiser', label: 'Volumiser (series, adds volume)', role: 'volume' });
   }
   if (topology === '2-pipe-buffer') {
-    addTrunk({ id: 'buffer-2pipe', label: 'Buffer (2-pipe, series) — adds volume', role: 'volume' });
+    addTrunk({ id: 'buffer-2pipe', label: '2-port buffer in series — volume only, not separation', role: 'volume' });
   }
 
   if (info.hasSeparation) {

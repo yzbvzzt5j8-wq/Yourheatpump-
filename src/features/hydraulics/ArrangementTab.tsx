@@ -216,7 +216,7 @@ export function ArrangementTab({
           {arrangementInfo?.hasSeparation && ` This topology hydraulically separates the primary and requires ${arrangementInfo.separationConnections} connection(s)${arrangementInfo.requiresSecondaryPump ? ' and a secondary pump' : ''}.`}
         </p>
         <p className="mt-1 text-sm text-slate-600">
-          Hydraulic separation and additional water volume are separate decisions. A volumiser or a 2-pipe series buffer adds volume without separating;
+          Hydraulic separation and additional water volume are separate decisions. A 4-port buffer, low loss header or plate heat exchanger gives hydraulic separation. A volumiser or a 2-port buffer piped in series on the flow or return adds volume only — all the water still passes through it, so it does not separate the circuits;
           do not specify a buffer merely because the system has several zones. Check the heat pump manufacturer's installation manual for its
           minimum flow and volume requirements.
         </p>
