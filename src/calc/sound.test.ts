@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { estimateSoundPressure, MCS020_NEIGHBOUR_LIMIT_DBA } from './sound';
+import * as legacySound from './sound';
+const { estimateSoundPressure } = legacySound;
 
 describe('sound pressure from sound power (never the reverse)', () => {
   it('doubling distance reduces sound pressure by ~6 dB (inverse square law)', () => {
@@ -22,7 +23,7 @@ describe('sound pressure from sound power (never the reverse)', () => {
     expect(blocked.soundPressureLpDbA).toBeLessThan(clear.soundPressureLpDbA);
   });
 
-  it('exposes the MCS 020 neighbour limit as 42 dB(A)', () => {
-    expect(MCS020_NEIGHBOUR_LIMIT_DBA).toBe(42);
+  it('no longer exports the unverified 42 dB(A) limit', () => {
+    expect('MCS020_NEIGHBOUR_LIMIT_DBA' in legacySound).toBe(false);
   });
 });

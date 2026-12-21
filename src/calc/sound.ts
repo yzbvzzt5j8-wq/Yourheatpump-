@@ -1,4 +1,8 @@
 /**
+ * LEGACY — superseded by calc/mcs020a.ts (MCS 020 a) Issue 1.1). Kept only
+ * to display estimates on designs saved before that module existed; never
+ * used for a pass/fail.
+ *
  * Simplified MCS 020 sound assessment. Works from sound POWER (Lw, dB(A)),
  * never sound pressure — power is a property of the unit, pressure is what
  * a listener at a given distance actually hears.
@@ -46,5 +50,6 @@ export function estimateSoundPressure(input: SoundAssessmentInput): SoundAssessm
   return { soundPressureLpDbA, directivityQ: Q, barrierCorrectionAppliedDb };
 }
 
-/** MCS 020 design-stage limit at the neighbour's nearest habitable window. */
-export const MCS020_NEIGHBOUR_LIMIT_DBA = 42;
+// The former MCS020_NEIGHBOUR_LIMIT_DBA = 42 constant was removed: the
+// verified limit is 37.0 dB LAeq,5min at every assessment position
+// (MCS 020 a) Issue 1.1 cl. 1.2). Pass/fail now lives in calc/mcs020a.ts.

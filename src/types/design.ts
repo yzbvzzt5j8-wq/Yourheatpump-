@@ -1,4 +1,5 @@
 import type { MountingPosition } from '../calc/sound';
+import type { Mcs020aAssessment } from '../calc/mcs020a';
 
 export interface HeatPumpSelection {
   /** References a HeatPumpModel.id in data/heatPumps.ts */
@@ -22,9 +23,16 @@ export interface DhwDesign {
 }
 
 export interface SoundAssessment {
+  /**
+   * Legacy single-position estimate fields. Kept unchanged so designs
+   * saved before the MCS 020 a) assessment was added still show what was
+   * entered; they are never used to produce a pass.
+   */
   mountingPosition: MountingPosition;
   distanceToNeighbourM: number;
   lineOfSightBroken: boolean;
+  /** MCS 020 a) assessment (positions, units, barriers), stamped with the ruleset it was made under. */
+  mcs020a?: Mcs020aAssessment;
 }
 
 export interface DesignConditions {
